@@ -13,9 +13,10 @@ D=data(); A=D['inputs']; M=D['metrics']; Y=D['annual']; S=D['scenarios']; B=S.il
 st.markdown('''<style>.block-container{max-width:1320px;padding-top:2rem} [data-testid="stMetric"]{border:1px solid #dce5e7;border-radius:10px;padding:13px} [data-testid="stMetricValue"]{font-size:1.75rem} </style>''',unsafe_allow_html=True)
 st.sidebar.title('CESAR SOLAR PV')
 st.sidebar.caption('Independent investment case · Paula Montañez')
-page=st.sidebar.radio('Navigate',['Investment analysis','About & methodology'])
-st.sidebar.divider(); st.sidebar.caption('All monetary values are USD equivalents at a fixed illustrative 4,000 COP/USD. Underlying economics and rates are nominal COP. No FX risk modeled.')
-st.sidebar.download_button('Download financial model',PATH.read_bytes(),PATH.name,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+page=st.sidebar.radio('Navigate',['Investment analysis','About me'])
+if page=='Investment analysis':
+    st.sidebar.divider(); st.sidebar.caption('All monetary values are USD equivalents at a fixed illustrative 4,000 COP/USD. Underlying economics and rates are nominal COP. No FX risk modeled.')
+    st.sidebar.download_button('Download financial model',PATH.read_bytes(),PATH.name,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 def chart(fig,y=None,x=None,height=360):
     fig.update_layout(template='plotly_white',height=height,margin=dict(l=12,r=12,t=35,b=20),legend=dict(orientation='h',y=1.13),font=dict(size=12),hovermode='closest')
     if y: fig.update_yaxes(title_text=y)
@@ -74,7 +75,7 @@ Political and regulatory stability also affect long-term investment. Changes in 
     st.markdown('**Financial results under the modeled assumptions** — project returns measure the asset before financing; equity returns reflect the sponsor’s contribution and subsequent distributions. The model uses a selected nominal COP discount rate of 10.5% and equity hurdle of 15%, with all money displayed as USD equivalents.')
     c=st.columns(4);c[0].metric('Project NPV',money(B.project_npv_usd_m));c[1].metric('Equity NPV',money(B.equity_npv_usd_m));c[2].metric('Project IRR',pct(B.project_irr));c[3].metric('Equity IRR',pct(B.equity_irr))
     st.caption('Hypothetical results conditional on the assumptions. No actual permits, PPA or financing commitments. Development-stage cash flows are not separately modeled.')
-    t=st.tabs(['Investment economics','Cash flows & financial performance','Capital & debt','FP&A and risks','Cost competitiveness'])
+    t=st.tabs(['Investment economics','Financial statements & cash flows','Capital & debt','FP&A and risks','Cost competitiveness'])
     with t[0]:
         st.subheader('PPA pricing | How much is a contract worth?')
         st.markdown('A long-term PPA reduces exposure to merchant prices. The initial contract price of $85/MWh is an illustrative assumption, not a verified offer. The sensitivity below isolates its effect on unlevered project value while keeping other inputs fixed.')
@@ -105,6 +106,54 @@ Political and regulatory stability also affect long-term investment. Changes in 
         chart(lines(['project_cf_usd_m','equity_cf_usd_m','cfo_usd_m'],['Project cash flow','Equity cash flow','Operating cash flow'],[TEAL,GOLD,BLUE]),'USD m','Year')
         st.caption('Operating cash flow is not the same as changes in cash balances. Debt repayments and dividends reduce cash; reserves are maintained under the model policy. Debt ends after year 13; PPA ends after year 15.')
         chart(lines(['cash_operating_usd_m','dsra_usd_m','cash_change_usd_m'],['Operating cash','Debt service reserve','Change in cash'],[TEAL,GOLD,BLUE]),'USD m','Year')
+        st.divider()
+        st.subheader('Integrated financial statements | 25-year forecast')
+        st.markdown('The income statement measures profitability, the balance sheet tracks the investment and its funding, and the cash flow statement explains how cash moves through the SPV. All figures are projections in USD millions equivalent, not historical accounts.')
+        fs=pd.read_excel(PATH,sheet_name='Financial Statements',header=3,nrows=len(Y),engine='openpyxl')
+        fs.insert(0,'Calendar year',Y.calendar_year.to_numpy())
+        fs['Equity']=fs['Paid-in equity']+fs['Retained earnings']
+        fs['Investing cash flow']=-fs['Replacement CAPEX']
+        fs['EBITDA margin (%)']=100*fs['EBITDA']/fs['Revenue']
+        fs['Net margin (%)']=100*fs['Net income']/fs['Revenue']
+        st.markdown('**Income statement | From sales to net profit**')
+        c1,c2=st.columns(2)
+        with c1:
+            chart(px.line(fs,x='Calendar year',y=['Revenue','EBITDA','EBIT','Net income'],color_discrete_sequence=[TEAL,BLUE,GOLD,'#687E88']),'USD m','Year')
+        with c2:
+            chart(px.line(fs,x='Calendar year',y=['EBITDA margin (%)','Net margin (%)'],color_discrete_sequence=[TEAL,GOLD]),'%','Year')
+        st.caption('Depreciation reduces accounting profit but does not directly consume operating cash. Interest declines as debt is repaid. The model capitalizes inverter replacement in operating year 13; the PPA expires after year 15.')
+        st.markdown('**Balance sheet | Assets and capital structure over time**')
+        c1,c2=st.columns(2)
+        with c1:
+            chart(px.area(fs,x='Calendar year',y=['Net PP&E','NWC','Total cash (incl. DSRA)'],color_discrete_sequence=[TEAL,BLUE,GOLD]),'Assets (USD m)','Year')
+        with c2:
+            chart(px.bar(fs,x='Calendar year',y=['Debt','Equity'],barmode='relative',color_discrete_sequence=[BLUE,GOLD]),'Funding (USD m)','Year')
+        st.caption('Net property, plant and equipment (PP&E) declines with depreciation. Debt is fully amortized after year 13. Equity includes retained earnings and reflects dividend distributions; the final year includes modeled asset retirement and cash release.')
+        st.markdown('**Cash flow statement | Operating, investing and financing activities**')
+        f=go.Figure()
+        for col,label,color in [('CFO','Operating',TEAL),('Investing cash flow','Investing',GOLD),('Net financing flow','Financing',BLUE)]:
+            f.add_bar(x=fs['Calendar year'],y=fs[col],name=label,marker_color=color)
+        f.add_scatter(x=fs['Calendar year'],y=fs['Cash change'],name='Net change in cash',mode='lines+markers',line=dict(color=RED,width=2))
+        f.update_layout(barmode='relative');chart(f,'USD m','Year',420)
+        st.caption('Negative financing cash flow reflects debt repayments and distributions, not necessarily an operating loss. The operating-period investing flow shown here is replacement CAPEX; initial construction funding is shown separately in the investment cash flows below.')
+        st.markdown('**Annual financial statements | Explore and download**')
+        cols_by_statement={'Income statement':['Revenue','Cash costs','EBITDA','D&A','EBIT','Interest','Tax','Net income'], 'Balance sheet':['Total cash (incl. DSRA)','NWC','Net PP&E','Total assets','Debt','Paid-in equity','Retained earnings','Equity','Total liabilities + equity'], 'Cash flow statement':['CFO','Investing cash flow','Net financing flow','Cash change','Total cash (incl. DSRA)']}
+        statement=st.selectbox('Select statement',list(cols_by_statement))
+        table=fs.set_index('Calendar year')[cols_by_statement[statement]].T
+        st.dataframe(table.style.format('{:,.2f}'),use_container_width=True)
+        st.download_button('Download all annual financial statements (CSV)',fs.to_csv(index=False),'financial_statements.csv','text/csv')
+        st.divider()
+        st.subheader('Lifetime investment cash flows | From construction to year 25')
+        st.markdown('Project cash flow measures the asset independently of financing; equity cash flow measures the sponsor’s initial contribution and subsequent net receipts. Including the initial investment is essential to understand capital recovery, not just operating profitability.')
+        life=pd.DataFrame({'Period':['Initial investment']+[str(int(v)) for v in Y.calendar_year],'Project cash flow':[D['initial_project']]+Y.project_cf_usd_m.tolist(),'Equity cash flow':[D['initial_equity']]+Y.equity_cf_usd_m.tolist()})
+        chart(px.bar(life,x='Period',y=['Project cash flow','Equity cash flow'],barmode='group',color_discrete_sequence=[TEAL,GOLD]),'USD m','Period',420)
+        cumulative=life.copy();cumulative[['Project cash flow','Equity cash flow']]=life[['Project cash flow','Equity cash flow']].cumsum()
+        f=px.line(cumulative,x='Period',y=['Project cash flow','Equity cash flow'],color_discrete_sequence=[TEAL,GOLD]);f.add_hline(y=0,line_dash='dash',line_color=RED);chart(f,'Cumulative cash flow (USD m)','Period',390)
+        def recovery(col):
+            hits=cumulative.loc[cumulative[col]>=0,'Period'];return str(hits.iloc[0]) if len(hits) else 'Not recovered'
+        c=st.columns(2);c[0].metric('Project capital recovery year',recovery('Project cash flow'));c[1].metric('Equity capital recovery year',recovery('Equity cash flow'))
+        st.caption('Undiscounted cumulative cash flows and first nonnegative year, not discounted payback or NPV. Initial investment uses the workbook valuation convention; separate development-stage cash flows are not modeled. No reinvestment assumption.')
+        st.download_button('Download lifetime investment cash flows (CSV)',life.to_csv(index=False),'lifetime_investment_cash_flows.csv','text/csv')
         st.download_button('Download annual operating data',Y.to_csv(index=False),'annual_cash_flows.csv','text/csv')
     with t[2]:
         st.subheader('Funding and debt sizing')
@@ -151,17 +200,22 @@ Political and regulatory stability also affect long-term investment. Changes in 
             st.caption('Exact proportional recalculation of workbook cost components, with discount rate, life, escalation, degradation and contingency fixed.')
         st.subheader('Base LCOE cost composition');chart(px.bar(D['costs'],x='lcoe_component',y='usd_per_mwh',color_discrete_sequence=[TEAL],text_auto='.2f'),'USD/MWh')
 else:
-    st.title('About the project & methodology')
-    st.markdown('**Paula Montañez | Economist**\n\nIndependent portfolio project combining economic and financial analysis, energy-market context, project finance and business analytics to support investment decisions. The case is hypothetical; it is not a real developer mandate or financing approval.')
-    st.subheader('Model assumptions');st.dataframe(D['assumptions'],hide_index=True,use_container_width=True,height=470)
-    st.subheader('Cost of capital | CAPM cross-check');st.dataframe(D['capm'],hide_index=True,use_container_width=True)
-    st.markdown('Damodaran January 2026 snapshot, global renewables beta and Colombian country risk premium. Selected screening rate is 10.5% nominal COP, separate from the indicative CAPM WACC. No FX cash flow scenarios.')
-    st.subheader('Methods and limitations')
-    st.markdown('Driver-based revenue; annual financial statements; CFADS-based debt sizing and sculpting; project and equity discounted cash flow; nominal and real LCOE; scenario and variance analysis. Values are cached outputs from the supplied Excel, not a live calculation engine. Valuation uses the construction/COD screening convention, without a separate development-phase cash flow schedule. Site yield, EPC and O&M quotes, tariff, permits, tax incentives and lender terms remain unverified. No monthly lender underwriting, probabilities, hedging or investment advice.')
-    st.subheader('Model checks');st.dataframe(D['checks'],hide_index=True,use_container_width=True)
-    st.subheader('References from the workbook')
-    for label,url in D['references']:
-        if url:st.markdown(f'[{label}]({url})')
-    st.markdown('[Damodaran industry betas](https://pages.stern.nyu.edu/~adamodar/New_Home_Page/datafile/Betas.html) · [Country risk premiums](https://pages.stern.nyu.edu/~adamodar/New_Home_Page/datafile/ctryprem.html) · [Edward Bodmer](https://edbodmer.com/solar-models/) · [SAM](https://sam.nlr.gov/financial-models.html) · [UNDP DREI](https://www.undp.org/energy/publications/drei-resources-and-tools-levelised-cost-financial-models)')
-    st.caption('Reference links may update after the model snapshot. The original workbook documents input-specific sources.')
-st.divider();st.caption('Independent portfolio project • Paula Montañez • Hypothetical investment case, not a certified bank model.')
+    st.title('About me')
+    st.subheader('Paula Montañez | Economist')
+    st.markdown("""I am a Colombian economist with experience across consulting, pricing, retail analytics and the energy sector. I combine economic and financial analysis with data analytics to understand what drives business performance and support strategic decisions.
+
+I am naturally curious and enjoy questioning assumptions, investigating complex problems and translating data into meaningful insights. My interests include energy economics, investment evaluation, financial modeling, pricing strategy and business intelligence.
+
+I hold a Bachelor's degree in Economics from the National University of Colombia. I have been admitted to the Master's in Applied Economics at Universidad de los Andes, starting in 2027, and I am continuing to develop my skills in machine learning and quantitative analysis.
+
+I enjoy working at the intersection of economics, finance and data, particularly when the analysis can inform a real business or investment decision.
+""")
+    st.markdown('**Areas of interest:** Energy economics · Project finance · FP&A · Investment analysis · Business analytics')
+    st.markdown('**Tools:** Excel · Python · SQL · Power BI · Streamlit')
+if page=='Investment analysis':
+    with st.expander('Model methodology, sources and limitations'):
+        st.markdown('The application reads cached results from the financial workbook. Interactive sensitivities are partial analyses, not a live integrated financial model. Site yield, EPC and O&M quotes, tariff, permits and lender terms remain unverified. The valuation uses a construction/COD screening convention, without separately modeled development-stage cash flows. Monetary amounts are USD equivalents of nominal COP at an illustrative fixed conversion rate.')
+        for label,url in D['references']:
+            if url:st.markdown(f'[{label}]({url})')
+        st.markdown('[Damodaran industry betas](https://pages.stern.nyu.edu/~adamodar/New_Home_Page/datafile/Betas.html) · [Country risk premiums](https://pages.stern.nyu.edu/~adamodar/New_Home_Page/datafile/ctryprem.html) · [Edward Bodmer](https://edbodmer.com/solar-models/) · [SAM](https://sam.nlr.gov/financial-models.html) · [UNDP DREI](https://www.undp.org/energy/publications/drei-resources-and-tools-levelised-cost-financial-models)')
+    st.divider();st.caption('Independent portfolio project • Paula Montañez • Hypothetical investment case, not a certified bank model.')
